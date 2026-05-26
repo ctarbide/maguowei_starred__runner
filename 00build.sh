@@ -9,138 +9,75 @@ exit 1
 This is a live literate program.
 
 <<project name>>=
-openssl
-<<repos (optional local copy)>>=
-${thisdir}/../openssl_openssl.git
-<<repos (official)>>=
-https://github.com/openssl/openssl.git
-<<branch>>=
+starred
+@
+
+[[<<runner repos>>]] is the GIT_WORK_TREE of the directory containing
+this very file from the parent directory's perspective.
+
+While building the runner image, the docker build context directory is
+set to the parent directory, this is required because [[<<source repos>>]]
+must also live alongside [[<<runner repos>>]].
+
+<<runner repos>>=
+maguowei_starred__runner
+@
+
+[[<<source repos>>]] must also exist in the parent directory (..)
+alongside [[<<runner repos>>]].
+
+<<source repos>>=
+maguowei_starred.git
+<<source branch>>=
 master
 @
 
-<<pyca.cryptography rel dir>>=
-../pyca_cryptography.git
-<<krb5 rel dir>>=
-../krb5_krb5.git
-<<gost-engine rel dir>>=
-../gost-engine_engine.git
-<<wycheproof rel dir>>=
-../google_wycheproof.git
-<<tlsfuzzer rel dir>>=
-../tlsfuzzer_tlsfuzzer.git
-<<python-ecdsa rel dir>>=
-../tlsfuzzer_python-ecdsa.git
-<<tlslite-ng rel dir>>=
-../tlsfuzzer_tlslite-ng.git
-<<oqs-provider rel dir>>=
-../open-quantum-safe_oqs-provider.git
-<<cloudflare-quiche rel dir>>=
-../cloudflare_quiche.git
-<<fuzz/corpora rel dir>>=
-../openssl_fuzz-corpora.git
-<<pkcs11-provider rel dir>>=
-../latchset_pkcs11-provider.git
+<<copy project and it's runner>>=
+<<COPY>> "<<source repos>>/" project.git/
+<<COPY>> "<<runner repos>>/" runner/
 @
 
-<<prefix>>=
-${HOME}/local-<<project name>>
+<<other dependencies>>=
+<<COPY>> "aio-libs_aiohttp.git/" aiohttp.git/
+<<COPY>> "nodejs_llhttp.git/" llhttp.git/
 @
 
-<<main dir>>=
-${HOME}/Ephemeral/build/<<project name>>
+[[aiohttp]] is a special dependency that requires gcc, see
+requirements.txt, it is built in isolation
+
+<<aiohttp tag>>=
+v3.9.4
 @
 
-<<source dir>>=
-<<main dir>>
+https://hub.docker.com/_/alpine
+
+<<cloner image>>=
+docker.io/alpine:3.23
 @
 
-<<dist dir base>>=
-${thisdir}/dist
+https://hub.docker.com/_/python
+
+<<builder image - aiohttp>>=
+docker.io/library/python:3.10-trixie
+<<runner image>>=
+docker.io/library/python:3.10-slim-trixie
 @
 
-for void-musl-builder:latest look at
-https://gist.github.com/ctarbide/fc2f271b6d57a87be378727ff0d0ffb9
-
-<<builder image>>=
-void-musl-builder:latest
-<<builder image SKIP>>=
-docker.io/library/buildpack-deps:sid
+<<project runner image>>=
+runner_of_<<project name>>:latest
 @
 
-<<Dockerfile>>=
-<<Dockerfile for void-musl-builder:latest>>
-<<Dockerfile SKIP>>=
-<<Dockerfile for buildpack-deps:sid>>
-@
-
-<<project builder image>>=
-builder_of_<<project name>>:latest
-@
-
-<<extract sources>>=
-if [ ! -f "<<source dir>>/.git/config" ]; then
-    if [ -d "<<repos (optional local copy)>>" ]; then
-        git clone -b "<<branch>>" "<<repos (optional local copy)>>" "<<source dir>>"
-    else
-        git clone --depth 1 -b "<<branch>>" "<<repos (official)>>" "<<source dir>>"
-    fi
+<<sanity check>>=
+if ! docker image inspect '<<runner image>>' >/dev/null 2>&1; then
+    echo 'Error, image "''<<runner image>>''" not found.' 1>&2
+    exit 1
 fi
-@
-
-<<symlink sandbox>>=
-if [ -d "${thisdir}/.git" -a ! -d "<<source dir>>__git-sandbox" ]; then
-    if [ -h "<<source dir>>__git-sandbox" ]; then
-        rm -fv "<<source dir>>__git-sandbox"
-    fi
-    ln -s "${thisdir}/.git" "<<source dir>>__git-sandbox"
+if [ ! -d "${thisparentdir}/<<runner repos>>" ]; then
+    echo "Error, \"${thisparentdir}/<<runner repos>>\" does not exist." 1>&2
+    exit 1
 fi
-@
-
-<<function checkout>>=
-checkout(){
-    file=$1
-    if ! git-sandbox.sh status --porcelain "${file}" | perl -lane'exit 0 if m{^[AM] }}{exit 1'; then
-        git-sandbox.sh checkout "${file}"
-        chmod a-w "${file}"
-    fi
-}
-@
-
-<<checkout sidecar>>=
-cd "<<source dir>>"
-# checkout some_file
-@
-
-builds using a docker image
-
-<<build on docker>>=
-cd "<<source dir>>"
-set --
-set -- "$@" -e USER=docker
-set -- "$@" -e LOGNAME=docker
-set -- "$@" -e HOME=/tmp/docker
-set -- "$@" -e PREFIX="<<prefix>>"
-set -- "$@" -e thisdir="${thisdir}"
-set -- "$@" -e thispath="${thispath}"
-set -- "$@" -e stamp="${stamp}"
-set -- "$@" -e distdir=/var/dist
-set -- "$@" -v "${thisdir}:${thisdir}:ro"
-set -- "$@" -v "${HOME}/Downloads/coolscripts:/opt/coolscripts:ro"
-set -- "$@" -v "${distdir}:/var/dist:rw"
-if [ x"${INTERACTIVE_INSPECT:-no}" = xyes ]; then
-    set -- "$@" -e INTERACTIVE_INSPECT=yes -it
-fi
-docker-cwd.sh --rm "$@" \
-    "<<project builder image>>" \
-    sh -eux -c '
-        PATH=/opt/coolscripts/bin:${PATH};
-        exec nofake-exec.sh --error -R"build and install" "${thispath}" -- sh -eux
-    '
-@
-
-<<prog sanity check>>=
-if ! docker image inspect '<<builder image>>' >/dev/null 2>&1; then
-    echo 'Error, image "''<<builder image>>''" not found.'
+if [ ! -d "${thisparentdir}/<<source repos>>" ]; then
+    echo "Error, \"${thisparentdir}/<<source repos>>\" does not exist." 1>&2
     exit 1
 fi
 @
@@ -154,234 +91,127 @@ perl -MFile::Spec::Functions=rel2abs,canonpath \
 thispath=`<<get absolute path>> "${1}"`; shift  # the initial script
 thisprog=${thispath##*/}
 thisdir=${thispath%/*}
+thisdirbasename=${thisdir##*/}
+thisparentdir=${thisdir%/*}
 cd "${thisdir}"
-
-<<prog sanity check>>
-
-<<function localstamp>>
-<<function checkout>>
-
-stamp=`localstamp`
-distdir="<<dist dir base>>/${stamp}"
-
-mkdir -p "<<source dir>>" "${distdir}<<prefix>>"
-
-# for future reference
-cp -a "${thispath}" "${distdir}<<prefix>>/${thisprog}.ref"
-chmod 0444 "${distdir}<<prefix>>/${thisprog}.ref"
-
-<<extract sources>>
-<<setup git submodules>>
-<<symlink sandbox>>
-<<checkout sidecar>>
-<<build custom builder image>>
-<<build on docker>>
-<<cleanup>>
+<<sanity check>>
+dockerfile="${thisdirbasename}/00build_Dockerfile"
+cd "${thisparentdir}"
+set --
+set -- "$@" -RDockerfile -o"${dockerfile}"
+set -- "$@" "${thispath}" --skip-append-output
+set -- "$@" --
+set -- "$@" docker image build --progress=plain
+set -- "$@" -t '<<project runner image>>' -f "${dockerfile}"
+nofake-exec.sh --error "$@" .
 @
 
-<<Dockerfile for void-musl-builder:latest>>=
-FROM <<builder image>>
+<<COPY>>=
+COPY --chown=${USER_ID}:${GROUP_ID}
+@
+
+<<Dockerfile - repo-cloner>>=
+FROM "<<cloner image>>" AS repo-cloner
+ARG USER=docker
 ARG USER_ID=1000
 ARG GROUP_ID=1000
-RUN set -eux; xbps-install -Suy shadow; \
-    groupadd -g ${GROUP_ID} docker; \
-    useradd -m -u ${USER_ID} -g docker -s /bin/bash docker
+RUN set -eux; apk add --no-cache git shadow; \
+    addgroup -g ${GROUP_ID} ${USER}; \
+    adduser -D -u ${USER_ID} -G ${USER} -s /bin/bash docker
+USER ${USER}
+ENV USER=${USER} \
+    LOGNAME=${USER}
+ENV HOME=/home/${USER}
+WORKDIR /stage
+<<copy project and it's runner>>
+RUN set -eux; cd runner; \
+    git submodule init; \
+    git config "submodule.<<project name>>.url" /stage/project.git; \
+    git -c protocol.file.allow=always submodule update; \
+    git repack -d; git prune
 @
 
-<<Dockerfile for buildpack-deps:sid>>=
-FROM <<builder image>>
+<<Dockerfile - repo-cloner SKIP>>=
+<<other dependencies>>
+RUN set -eux; \
+    git clone aiohttp.git; \
+    cd aiohttp; \
+    git checkout -b "exclusive_for_<<project name>>" "<<aiohttp tag>>"; \
+    git submodule init; \
+    git config "submodule.vendor/llhttp.url" /stage/llhttp.git; \
+    git -c protocol.file.allow=always submodule update
+@
+
+[[buildpack-deps]] bundles a custom python3 from source that already
+includes [[pip]] and [[venv]]
+
+[[nodejs]] and [[npm]] are required due to [[llhttp]] generating
+C sources with [[nodejs]]
+
+<<Dockerfile - build aiohttp - preamble>>=
+FROM <<builder image - aiohttp>> AS aiohttp-build
 ENV DEBIAN_FRONTEND=noninteractive
+ARG USER=docker
 ARG USER_ID=1000
 ARG GROUP_ID=1000
 RUN set -eux; apt-get update; \
-    apt-get install -y --no-install-recommends passwd texinfo \
-        cmake build-essential groff man-db; \
-    groupadd -g ${GROUP_ID} docker; \
-    useradd -m -u ${USER_ID} -g docker -s /bin/bash docker; \
+    apt-get install -y --no-install-recommends nodejs npm; \
+    groupadd -g ${GROUP_ID} ${USER}; \
+    useradd -m -u ${USER_ID} -g ${USER} -s /bin/bash docker; \
     apt-get clean; \
     rm -rf /var/lib/apt/lists/*
+# block npm's public registry
+RUN npm config set registry http://127.0.0 --global
+USER ${USER}
+ENV USER=${USER} \
+    LOGNAME=${USER}
+ENV HOME=/home/${USER}
+ENV VENV=${HOME}/venv
+RUN set -eux; python3 -m venv "${VENV}"
 @
 
-<<build custom builder image>>=
-cd "${thisdir}"
-nofake-exec.sh --error -RDockerfile -o00build_Dockerfile "${thispath}" --skip-append-output -- \
-    docker image build --progress=plain -t '<<project builder image>>' -f 00build_Dockerfile .
+<<Dockerfile - build aiohttp SKIP>>=
+<<Dockerfile - build aiohttp - preamble>>
+RUN set -eux; "${VENV}/bin/pip" install --upgrade pip
+<<COPY>> --from=repo-cloner /stage/aiohttp/ /stage/aiohttp/
+WORKDIR /stage/aiohttp
+RUN set -eux; . "${VENV}/bin/activate"; make install
+RUN set -eux; "${VENV}/bin/pip" show aiohttp
 @
 
-<<function localstamp>>=
-localstamp(){ date '+%Y-%m-%d_%Hh%Mm%S'; }
+<<Dockerfile - build aiohttp>>=
+<<Dockerfile - build aiohttp - preamble>>
+RUN set -eux; "${VENV}/bin/pip" install --disable-pip-version-check --no-cache-dir aiohttp==3.9.4
 @
 
-<<function are_we_good>>=
-are_we_good(){ check=$1; shift; perl -wsle'
-open(my $fh, q{|-}, @ARGV) or die $!;
-select((select($fh),$|++)[0]);
-my $last; while (<STDIN>) {
-    chomp($last = $_);
-    next if $last eq $check;
-    print $fh $last;
-}; exit 1 if $last ne $check;' -- -check="${check}" "$@"; }
+<<Dockerfile - runner>>=
+FROM <<runner image>>
+ENV DEBIAN_FRONTEND=noninteractive
+ARG USER=docker
+ARG USER_ID=1000
+ARG GROUP_ID=1000
+RUN set -eux; apt-get update; \
+    apt-get install -y --no-install-recommends passwd; \
+    groupadd -g ${GROUP_ID} ${USER}; \
+    useradd -m -u ${USER_ID} -g ${USER} -s /bin/bash docker; \
+    apt-get clean; \
+    rm -rf /var/lib/apt/lists/*
+USER ${USER}
+ENV USER=${USER} \
+    LOGNAME=${USER}
+ENV HOME=/home/${USER}
+ENV VENV=${HOME}/venv
+<<COPY>> --from=aiohttp-build ${HOME}/venv/ "${VENV}/"
+<<COPY>> --from=repo-cloner /stage/runner/ "${HOME}/runner/"
+WORKDIR "${HOME}/runner/starred"
+RUN set -eux; "${VENV}/bin/pip" install --disable-pip-version-check --no-cache-dir -r ../requirements.txt
+ENV PYTHONPATH="${HOME}/runner/starred"
+ENTRYPOINT ["/bin/sh", "-eu", "-c", "~/runner/dispatch.sh \"$@\"", "--"]
+CMD ["/bin/sh", "-c", "~/runner/help.sh"]
 @
 
-<<configure>>=
-if [ ! -f configdata.pm ]; then
-    ./Configure -D_FILE_OFFSET_BITS=64 -DLARGEFILE_SOURCE=1 \
-        --prefix="${PREFIX}" \
-        --openssldir="${PREFIX}/etc/ssl" \
-        --libdir=lib
-fi
-@
-
-<<make SKIP>>=
-make -j4
-<<make>>=
-make
-@
-
-<<install and package>>=
-distprefix="${distdir}${PREFIX}"
-cp -av "${buildlog}" "${distprefix}"
-make DESTDIR="${distdir}" install
-(
-    cd "${distprefix}"
-    tar -czf "${distdir}/<<project name>>_${stamp}.tar.gz" *
-    cd "${distdir}"
-    rm -rf "${distprefix}"
-)
-@
-
-<<maybe interactive inspect>>=
-if [ x"${INTERACTIVE_INSPECT:-no}" = xyes ]; then
-    bash
-    exit 1
-fi
-@
-
-this runs inside docker, see 'build on docker' chunk for details
-
-<<build and install>>=
-set -x
-<<function localstamp>>
-<<function are_we_good>>
-<<maybe interactive inspect>>
-buildlog="00build_<<project name>>_${stamp}.log"
-check="all good for pid $$"
-(
-    localstamp
-    <<configure>>
-    localstamp
-    <<make>>
-    localstamp
-    echo "${check}"
-) 2>&1 | are_we_good "${check}" tee "${buildlog}"
-localstamp
-<<install and package>>
-localstamp
-@
-
-this runs right after docker
-
-<<cleanup>>=
-(
-    cd "<<dist dir base>>"
-    mv "${stamp}/<<project name>>_${stamp}.tar.gz" .
-    rm -f "<<project name>>_latest.tar.gz"
-    ln -s "<<project name>>_${stamp}.tar.gz" "<<project name>>_latest.tar.gz"
-    rm -rf "${stamp}"
-)
-@
-
-`git submodule init` is idempotent and preserves customizations, it's
-main action is `.gitmodules -> .git/config` so that customizations are
-allowed
-
-<<git submodule init>>=
-git submodule init
-@
-
-<<git submodule update>>=
-git -c protocol.file.allow=always submodule update
-@
-
-<<customize submodule - pyca.cryptography>>=
-if [ -d "${thisdir}/<<pyca.cryptography rel dir>>" ]; then
-    git config "submodule.pyca.cryptography.url" "${thisdir}/<<pyca.cryptography rel dir>>"
-fi
-@
-
-<<customize submodule - krb5>>=
-if [ -d "${thisdir}/<<krb5 rel dir>>" ]; then
-    git config "submodule.krb5.url" "${thisdir}/<<krb5 rel dir>>"
-fi
-@
-
-<<customize submodule - gost-engine>>=
-if [ -d "${thisdir}/<<gost-engine rel dir>>" ]; then
-    git config "submodule.gost-engine.url" "${thisdir}/<<gost-engine rel dir>>"
-fi
-@
-
-<<customize submodule - wycheproof>>=
-if [ -d "${thisdir}/<<wycheproof rel dir>>" ]; then
-    git config "submodule.wycheproof.url" "${thisdir}/<<wycheproof rel dir>>"
-fi
-@
-
-<<customize submodule - tlsfuzzer>>=
-if [ -d "${thisdir}/<<tlsfuzzer rel dir>>" ]; then
-    git config "submodule.tlsfuzzer.url" "${thisdir}/<<tlsfuzzer rel dir>>"
-fi
-@
-
-<<customize submodule - python-ecdsa>>=
-if [ -d "${thisdir}/<<python-ecdsa rel dir>>" ]; then
-    git config "submodule.python-ecdsa.url" "${thisdir}/<<python-ecdsa rel dir>>"
-fi
-@
-
-<<customize submodule - tlslite-ng>>=
-if [ -d "${thisdir}/<<tlslite-ng rel dir>>" ]; then
-    git config "submodule.tlslite-ng.url" "${thisdir}/<<tlslite-ng rel dir>>"
-fi
-@
-
-<<customize submodule - oqs-provider>>=
-if [ -d "${thisdir}/<<oqs-provider rel dir>>" ]; then
-    git config "submodule.oqs-provider.url" "${thisdir}/<<oqs-provider rel dir>>"
-fi
-@
-
-<<customize submodule - cloudflare-quiche>>=
-if [ -d "${thisdir}/<<cloudflare-quiche rel dir>>" ]; then
-    git config "submodule.cloudflare-quiche.url" "${thisdir}/<<cloudflare-quiche rel dir>>"
-fi
-@
-
-<<customize submodule - fuzz/corpora>>=
-if [ -d "${thisdir}/<<fuzz/corpora rel dir>>" ]; then
-    git config "submodule.fuzz/corpora.url" "${thisdir}/<<fuzz/corpora rel dir>>"
-fi
-@
-
-<<customize submodule - pkcs11-provider>>=
-if [ -d "${thisdir}/<<pkcs11-provider rel dir>>" ]; then
-    git config "submodule.pkcs11-provider.url" "${thisdir}/<<pkcs11-provider rel dir>>"
-fi
-@
-
-<<setup git submodules>>=
-cd "<<source dir>>"
-<<git submodule init>>
-<<customize submodule - pyca.cryptography>>
-<<customize submodule - krb5>>
-<<customize submodule - gost-engine>>
-<<customize submodule - wycheproof>>
-<<customize submodule - tlsfuzzer>>
-<<customize submodule - python-ecdsa>>
-<<customize submodule - tlslite-ng>>
-<<customize submodule - oqs-provider>>
-<<customize submodule - cloudflare-quiche>>
-<<customize submodule - fuzz/corpora>>
-<<customize submodule - pkcs11-provider>>
-<<git submodule update>>
+<<Dockerfile>>=
+<<Dockerfile - repo-cloner>>
+<<Dockerfile - build aiohttp>>
+<<Dockerfile - runner>>
 @

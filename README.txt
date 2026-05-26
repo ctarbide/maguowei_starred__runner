@@ -1,11 +1,10 @@
 
-This builds and packages the `master` branch of [1] using [2], it depends
-on [3].
+This builds a `runner_of_starred:latest` docker image using the `master`
+branch of [1].
 
-After installing [3] just run ./00build.sh, instructions and building
+After installing [2] just run ./00build.sh, instructions and building
 settings are in it.
 
-- [1]: https://github.com/openssl/openssl
-- [2]: docker.io/library/buildpack-deps:sid
-- [3]: https://github.com/ctarbide/coolscripts
+- [1]: https://github.com/maguowei/starred
+- [2]: https://github.com/ctarbide/coolscripts
 
